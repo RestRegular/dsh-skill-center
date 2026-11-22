@@ -38,7 +38,7 @@ Sidebar                                   Main area
 | Browse | Lists every skill visible in the **current session scope**, including skills embedded in plugins, each with provider, source root and invocation policy |
 | Switch scope | The **Scope** dropdown in the toolbar is a custom popup menu that browses another session's skill scope, with sessions grouped by workspace while archived and blank sessions are left out. **Auto (current session)** keeps the original follow-the-main-view pick, while any listed session makes `list` and every write resolve from that session's cwd and preset. It is disabled while invocation edits are staged, so a switch can never carry them into a different scope |
 | Search / filter | Search by name or description; filter by provider source |
-| Read body | Renders the raw `SKILL.md` Markdown inside the panel (no right-hand resource pane needed) |
+| Read body | Renders the raw `SKILL.md` Markdown inside the panel (no right-hand resource pane needed). Works for **embedded skills too**: filesystem skills are read straight from disk (frontmatter included), while embedded skills fall back to the registry's `get()` body — switch/deletion stay disabled, but the body is readable |
 | Invocation switches | Flips `disable-model-invocation` / `user-invocable` locally — the switch moves at once, with no round trip — and writes them into the frontmatter when you press **Save** beside *Back to session* (the button reads 未修改 → 保存 → 已保存); the host pushes the refreshed catalog to the model immediately |
 | Create | Creates `<name>/SKILL.md` under the user Agents or user DSH skills root; the form pairs **Create** with **Cancel**, and a hint under **Write to** explains what the choice means |
 | Export / import | **Export** downloads the selected bundle as a `.zip` — `SKILL.md` plus every resource file under it, flat skills become `<name>.md`. **Import skill** accepts that `.zip` (a single wrapping folder is stripped) or a bare `SKILL.md`; it refuses entries whose paths escape the bundle, names that already exist, and files without frontmatter `name` + `description` |
@@ -73,8 +73,9 @@ Beyond the panel, the host half publishes its own guidance for agents and one to
 
 The package ships `skills/skill-authoring/` and registers it with `ctx.skills.registerProvider()`,
 so it appears in the session catalog exactly like the built-in skills — the model can load it with
-the `skill` tool, and the panel lists it as *embedded* (read-only, because the file belongs to the
-package, not to a managed root).
+the `skill` tool, and the panel lists it as *embedded*: its body can be read from the panel (through
+the registry's `get()`), but switches/deletion stay disabled because the file belongs to the package,
+not to a managed root.
 
 ```
 skills/skill-authoring/
@@ -152,7 +153,7 @@ Then add the package to the profile's bundle list and restart:
 // <profile>/package.json
 {
   "dsh": { "profile": { "bundles": [/* … */ "@restregular/dsh-skill-center"] } },
-  "dependencies": { "@restregular/dsh-skill-center": "^0.3.11" }
+  "dependencies": { "@restregular/dsh-skill-center": "^0.3.12" }
 }
 ```
 
@@ -229,7 +230,7 @@ The host half mounts a **loopback-only** route at `/dsh-skill-center/api`:
 | GET | `ping` | — | liveness probe |
 | GET | `diagnose` | `sessionId?` `cwd?` | is the host mounted, did the client half reach the browser module graph, resolved skill roots |
 | GET | `list` | `sessionId?` `cwd?` | skill catalog + read metadata |
-| POST | `read` | `name` | raw `SKILL.md` text |
+| POST | `read` | `name` | raw `SKILL.md` text — disk for filesystem skills, registry `get()` body for embedded ones |
 | POST | `setInvocation` | `name` `modelInvocable?` `userInvocable?` | rewrite invocation policy |
 | POST | `create` | `name` `description` `body?` `rootId?` `whenToUse?` `resources?` `overwrite?` `modelInvocable?` `userInvocable?` | create (or, with `overwrite`, replace) a skill bundle and its resource files; shares one implementation with `skill_create` |
 | POST | `delete` | `name` | move to `.trash` |
@@ -424,7 +425,9 @@ version fails with `E409 Cannot publish over previously staged version <version>
 - While the panel occupies the main area, the right-hand `dsh-resource://` preview is unavailable
   (the host throws when `sidebarRight.openResource` is called without a session surface), so body
   preview goes through this plugin's own route and renders raw Markdown in-panel.
-- Only **filesystem-backed** skills can be managed; skills embedded in plugins are read-only.
+- Only **filesystem-backed** skills can be managed (edited/deleted/exported); skills embedded in
+  plugins are still **readable** — the panel fetches their body through the registry's `get()` — but
+  cannot be switched, deleted or exported.
 - With no session selected the panel degrades to "read by working directory" and can only see
   embedded skills plus that cwd's project skills; the footer shows the effective cwd and scope tier.
 - The Scope dropdown groups sessions by workspace and hides archived and blank sessions; each workspace lists at
@@ -434,9 +437,9 @@ version fails with `E409 Cannot publish over previously staged version <version>
   catalog message (a Harness design choice, not this plugin's).
 - `skill_create` is registered host-wide, so every agent sees one more tool schema; it has no
   per-agent switch, and only uninstalling the plugin removes it.
-- The bundled `skill-authoring` skill is embedded and therefore read-only in the panel. Because it
-  sits at rank 600, a project or user skill with the same name replaces it entirely — that is the
-  intended way to customize it.
+- The bundled `skill-authoring` skill is embedded: its body is readable in the panel, but it cannot
+  be edited/deleted there. Because it sits at rank 600, a project or user skill with the same name
+  replaces it entirely — that is the intended way to customize it.
 
 ## License
 
@@ -461,14 +464,14 @@ version fails with `E409 Cannot publish over previously staged version <version>
 | 浏览 | 列出**当前会话作用域**下模型/用户能看到的所有技能（含插件内嵌技能），带提供方、来源根、调用策略 |
 | 切换作用域 | 工具栏的**作用域**下拉可以查看另一个会话的技能目录：**自动(当前会话)** 沿用原来「主区域会话 → 最近会话」的跟随逻辑；选中某个会话后，`list` 与全部写操作都按该会话的 cwd 与预设解析。有未保存的开关改动时下拉禁用，改动不会落到另一个作用域 |
 | 搜索 / 筛选 | 按名称或描述搜索；按来源（provider source）筛选 |
-| 查看正文 | 面板内直接读 `SKILL.md` 原文（Markdown 原文，不经过右栏） |
+| 查看正文 | 面板内直接读 `SKILL.md` 原文（Markdown 原文，不经过右栏）。**内嵌技能同样可读**：文件系统技能直接从磁盘读（含 frontmatter），内嵌技能退回注册表 `get()` 取正文 —— 开关与删除仍然禁用，但正文可读 |
 | 调用开关 | 开关先改本地状态（**点了立刻切换**，不发请求），再按「返回会话」左边的 **保存** 按钮写回 frontmatter（按钮三态：未修改 → 保存 → 已保存，多个技能待保存时显示「保存 (n)」）；写盘后监听器立刻把新目录推给模型 |
 | 新建 | 在「用户 Agents 技能」或「用户 DSH 技能」根下创建 `<name>/SKILL.md`；表单里「创建」旁边有「取消」，写入位置下方有选择说明 |
 | 导出 / 导入 | **导出**把选中的技能下载成 `.zip`（`SKILL.md` + 全部资源文件；平坦技能导出为 `<name>.md`）；**导入技能**接受该 `.zip`（自动剥掉外面那层目录）或单个 `SKILL.md`，会拒绝越出技能目录的路径、已存在的名字，以及缺 frontmatter `name` + `description` 的文件 |
 | 删除 | 移动到同根目录的 `.trash/<时间戳>-<名字>`（不硬删）；确认时「取消」排在「确认删除?」**左边** |
 | 回收站 | 工具栏「回收站」列出所有受管根下的 `.trash` 条目（带原技能根与删除时间）；**恢复**把条目移回原技能根（目标已存在时拒绝覆盖），详情区 **删除** 在「取消」+「确认删除?」后永久删除这一条，顶部工具栏 **清空回收站** 在「取消」+「确认清空?」后永久删除全部条目 |
 | 无成功提示 | 面板不再弹「已保存 / 已创建 / 已移动到 .trash / 已恢复」这类提示：状态变化本身就是反馈（保存按钮三态、列表增删一行、回收站条目消失）。只有失败才渲染成红色条 + 重试按钮 |
-| 只读保护 | 插件内嵌技能（如 `office-docx`、`diagnose-windows-sandbox-acl`）标注「内嵌」，开关与删除按钮禁用 |
+| 只读保护 | 插件内嵌技能（如 `office-docx`、`diagnose-windows-sandbox-acl`）标注「内嵌」，开关与删除按钮禁用，但正文可读（经注册表 `get()`） |
 | 随包技能 | 附带一个内嵌的 **`skill-authoring`** 指导技能（正文 + `references/` + 起步模板）：技能该放哪个根、frontmatter 契约是什么、资源文件放哪、怎么把技能打进插件包 |
 | 模型工具 | 注册 **`skill_create`**：一次调用写出 `<root>/<name>/SKILL.md` 与全部资源文件 —— 技能根在工作区之外时（文件写入工具被沙箱挡住）这是唯一走得通的路径 |
 | 安全 | 写操作只落在**真实存在于磁盘**的受管技能根内；非回环来源一律 `403` |
@@ -492,7 +495,7 @@ version fails with `E409 Cannot publish over previously staged version <version>
 
 **`skill-authoring`（内嵌技能）**：包内 `skills/skill-authoring/` 通过
 `ctx.skills.registerProvider()` 注册，和第一方内嵌技能一样出现在会话技能目录里 ——
-模型可以用 `skill` 工具加载它，面板把它标成「内嵌」（只读，因为它属于包，不属于受管根）。
+模型可以用 `skill` 工具加载它，面板把它标成「内嵌」：正文可读（经注册表 `get()`），但不能改写/删除（因为它属于包，不属于受管根）。
 
 ```
 skills/skill-authoring/
@@ -549,7 +552,7 @@ pnpm add @restregular/dsh-skill-center
 // <profile>/package.json
 {
   "dsh": { "profile": { "bundles": [/* … */ "@restregular/dsh-skill-center"] } },
-  "dependencies": { "@restregular/dsh-skill-center": "^0.3.11" }
+  "dependencies": { "@restregular/dsh-skill-center": "^0.3.12" }
 }
 ```
 
@@ -749,7 +752,7 @@ node "$here\verify-skill.mjs"
 
 - 面板占中央区域时，右栏的 `dsh-resource://` 预览不可用（宿主规定：无会话面时 `sidebarRight.openResource` 抛错）。
   因此正文预览走本插件自己的路由，在面板内渲染原文。
-- 只能管理**文件系统来源**的技能；插件内嵌技能只读。
+- 只能管理**文件系统来源**的技能（改写/删除/导出）；插件内嵌技能的正文依然可读（经注册表 `get()`），但不能改写、删除或导出。
 - 没有选中会话时退化为「按工作目录读取」，此时只能看到内嵌技能 + 该 cwd 的项目技能；
   面板底栏会显示实际使用的 cwd 与作用域级别。
 - 作用域下拉按工作区分组，已归档会话与空会话都不列出；每个工作区最多 12 个最近更新的会话。更早的会话仍可
@@ -757,7 +760,7 @@ node "$here\verify-skill.mjs"
 - 目录整体替换制：一次开关改动会让模型的技能目录消息整条重发（这是 Harness 自身的设计）。
 - `skill_create` 是宿主级全局注册：每个 Agent 都会多看到一份工具 schema，没有按 Agent 的开关，
   只有卸载插件才会消失。
-- 随包 `skill-authoring` 是内嵌技能，面板里只读。它排在 rank 600，所以同名项目级/用户级技能会
+- 随包 `skill-authoring` 是内嵌技能，面板里正文可读但不能改写/删除。它排在 rank 600，所以同名项目级/用户级技能会
   整体盖过它 —— 这正是定制它的正道。
 
 ### 许可

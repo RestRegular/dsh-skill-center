@@ -110,7 +110,7 @@ window.__ModuleLoader__.load({
         total: '{n} 个技能',
         shown: '显示 {n} / {m}',
         whenToUse: '何时使用',
-        internalOnly: '该技能由插件内嵌提供,只能查看,不能改写或删除。',
+        internalOnly: '该技能由插件内嵌提供:可以读取正文,但不能改写或删除。',
         noBody: '(正文为空)',
         saved: '已保存',
         unmodified: '未修改',
@@ -185,7 +185,7 @@ window.__ModuleLoader__.load({
         total: '{n} skills',
         shown: 'Showing {n} of {m}',
         whenToUse: 'When to use',
-        internalOnly: 'This skill is embedded in a plugin: it can be viewed but not edited or deleted.',
+        internalOnly: 'This skill is embedded in a plugin: its body can be read, but it cannot be edited or deleted.',
         noBody: '(empty body)',
         saved: 'Saved',
         unmodified: 'Unmodified',
@@ -1509,7 +1509,8 @@ window.__ModuleLoader__.load({
                 key: 'body',
                 type: 'button',
                 className: 'dsh-sc-btn',
-                disabled: busy || current.writable !== true,
+                // 内嵌技能也能读取正文:只有真正读不到时(opRead 返回 ok:false)才报错。
+                disabled: busy,
                 onClick: () => { if (body === undefined) loadBody(current); else setBody(undefined); },
               }, body === undefined ? t('reloadBody') : t('previewHide')),
               h('button', {

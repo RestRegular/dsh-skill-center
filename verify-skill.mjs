@@ -145,6 +145,7 @@ function createHarness(options = {}) {
   let catalogSkills = options.catalogSkills ?? [];
   const skills = {
     snapshot: async () => ({ skills: catalogSkills, complete: true }),
+    get: async (name) => options.getSkill?.(name),
     registerProvider(create) {
       if (options.rejectProvider === true) throw new Error('provider rejected');
       state.providers.push(create({ invalidate() {} }));
@@ -474,6 +475,44 @@ check(
   typeof diagPayload.client.url === 'string' && diagPayload.client.url.includes('rev=rev-abc'),
   String(diagPayload.client.url),
 );
+
+console.log('\n== 读取正文(内嵌技能走注册表 get()) ==');
+// 内嵌技能不在受管根里,locateOnDisk 找不到;readBody 必须退回注册表 get(),
+// 把提供方给的 content 读出来,这样面板才能对内嵌技能「读取正文」。
+const embeddedBody = '# office-docx\n\nEmbedded body line.';
+const embeddedDefinition = {
+  name: 'office-docx',
+  description: 'Embedded docx skill',
+  provider: 'dsh-skill-office',
+  source: 'bundled',
+  content: embeddedBody,
+  path: '/plugins/dsh-skill-office/skills/office-docx/SKILL.md',
+};
+const readHarness = createHarness({
+  catalogSkills: [{
+    name: 'office-docx',
+    description: 'Embedded docx skill',
+    provider: 'dsh-skill-office',
+    source: 'bundled',
+  }],
+  getSkill: async (name) => (name === 'office-docx' ? embeddedDefinition : undefined),
+});
+apply(readHarness.ctx);
+const readRoute = readHarness.state.routes[0];
+const embeddedRead = await callRoute(readRoute, 'POST', undefined, { op: 'read', name: 'office-docx', cwd: project });
+check('内嵌技能 read 返回 ok', embeddedRead.payload.ok === true, JSON.stringify(embeddedRead.payload));
+check('内嵌技能 read 返回注册表给的正文', embeddedRead.payload.text === embeddedBody, String(embeddedRead.payload.text));
+check('内嵌技能 read 标注 embedded 且不带 rootId', embeddedRead.payload.embedded === true && embeddedRead.payload.rootId === undefined, JSON.stringify(embeddedRead.payload));
+check('内嵌技能 read 回报真实字节数', embeddedRead.payload.bytes === Buffer.byteLength(embeddedBody, 'utf8'), String(embeddedRead.payload.bytes));
+const missingRead = await callRoute(readRoute, 'POST', undefined, { op: 'read', name: 'no-such-skill', cwd: project });
+check('目录之外的技能 read 仍报错', missingRead.payload.ok === false && String(missingRead.payload.error).includes('不在当前技能目录'), JSON.stringify(missingRead.payload));
+const noBodyHarness = createHarness({
+  catalogSkills: [{ name: 'ghost-skill', description: 'ghost', provider: 'some-plugin', source: 'bundled' }],
+  getSkill: async () => undefined, // 提供方在目录里,但 get() 给不出正文
+});
+apply(noBodyHarness.ctx);
+const noBodyRead = await callRoute(noBodyHarness.state.routes[0], 'POST', undefined, { op: 'read', name: 'ghost-skill', cwd: project });
+check('提供方没给正文时 read 明确报错', noBodyRead.payload.ok === false && String(noBodyRead.payload.error).includes('没有可读的正文'), JSON.stringify(noBodyRead.payload));
 
 // ---------------------------------------------------------------------------
 // 4. 降级:任何一块缺服务/失败都不该炸宿主

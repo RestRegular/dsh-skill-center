@@ -458,6 +458,16 @@ globalThis.fetch = async (input, init) => {
     if (body.op === 'setInvocation') {
       return { ok: true, status: 200, json: async () => ({ ok: true, name: body.name, changed: true }) };
     }
+    if (body.op === 'read') {
+      if (body.name === 'office-docx') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, name: 'office-docx', text: '# office-docx\n\nEmbedded body from registry.', embedded: true }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, name: body.name, text: '# body\n\nstub body.' }) };
+    }
     if (body.op === 'restore') {
       trashStub = trashStub.filter((entry) => entry.entry !== body.entry);
       return { ok: true, status: 200, json: async () => ({ ok: true, name: String(body.entry).replace(/^\d+-/u, ''), path: 'C:/tmp/skills/restored' }) };
@@ -588,6 +598,32 @@ const cancelled = await renderRounds(2);
 check('点「取消」后退回「删除」且不再有「确认删除?」/「取消」', deleteButton(cancelled.seen) !== undefined
   && confirmButton(cancelled.seen) === undefined && cancelButton(cancelled.seen) === undefined);
 check('取消过程中没有发出任何 delete 请求', posts.every((body) => body.op !== 'delete'), JSON.stringify(posts.map((body) => body.op)));
+
+// ---------------------------------------------------------------------------
+// 内嵌技能读取正文:内嵌技能开关/删除置灰,但「读取正文」必须可点并能渲染正文。
+// ---------------------------------------------------------------------------
+console.log(`\n== 内嵌技能读取正文 ==`);
+const bodyButton = (seen) => seen.find(({ element }) => element.type === 'button'
+  && (element.props.children === dictZH.reloadBody || element.props.children === dictZH.previewHide));
+const embeddedRow = (await renderRounds(2)).seen.find(({ element }) => element.type === 'button'
+  && element.props.className?.includes('dsh-sc-row') && element.props.children?.some?.((child) => child?.props?.children === 'office-docx'));
+check('列表里有内嵌技能 office-docx 行', embeddedRow !== undefined);
+if (embeddedRow !== undefined) {
+  await embeddedRow.element.props.onClick();
+  const embeddedView = await renderRounds(3);
+  check('内嵌技能详情显示「内嵌」标记', embeddedView.text.includes(dictZH.embedded), embeddedView.text.slice(0, 200));
+  const readButton = bodyButton(embeddedView.seen);
+  check('内嵌技能的「读取正文」按钮可点(不再置灰)', readButton !== undefined && readButton.element.props.disabled === false,
+    String(readButton?.element.props.disabled));
+  const readPostsBefore = posts.filter((body) => body.op === 'read').length;
+  if (readButton !== undefined) await readButton.element.props.onClick();
+  const withBody = await renderRounds(4);
+  const readPosts = posts.filter((body) => body.op === 'read');
+  check('点「读取正文」发出一次 read 请求且带上技能名', readPosts.length === readPostsBefore + 1 && readPosts[readPosts.length - 1].name === 'office-docx',
+    JSON.stringify(readPosts.slice(readPostsBefore)));
+  check('面板渲染出内嵌技能正文', withBody.text.includes('Embedded body from registry.'), withBody.text.slice(0, 300));
+  check('内嵌技能正文带「正文」标签', withBody.text.includes(dictZH.preview));
+}
 
 // ---------------------------------------------------------------------------
 // 新建表单取消 / 导出 / 导入
