@@ -230,7 +230,7 @@ apply(baseline.ctx);
 console.log('== 插件体 ==');
 check('宿主半边导出 name/inject/apply', name === 'skill-center' && inject[0] === 'skills' && typeof apply === 'function');
 check('注册了 1 个随包技能 provider', baseline.state.providers.length === 1, String(baseline.state.providers.length));
-check('注册了 1 个模型工具', baseline.state.tools.length === 1, String(baseline.state.tools.length));
+check('注册了 3 个模型工具 (skill_create + github inspect/install)', baseline.state.tools.length === 3, String(baseline.state.tools.length));
 check('挂载了 1 条回环路由', baseline.state.routes.length === 1 && baseline.state.routes[0].kind === 'prefix' && baseline.state.routes[0].path === '/dsh-skill-center');
 
 console.log('\n== 随包技能 ==');
@@ -288,6 +288,27 @@ check('参数必填只有 name/description', JSON.stringify(tool.parameters.requ
 check('参数不接受未声明字段', tool.parameters.additionalProperties === false);
 check('root 参数是四个受管根的枚举', JSON.stringify(tool.parameters.properties.root.enum) === '["project-dsh","project-agents","user-dsh","user-agents"]');
 check('resources 的每一项都要求 path+content', JSON.stringify(tool.parameters.properties.resources.items.required) === '["path","content"]');
+
+console.log('\n== GitHub 技能工具定义 ==');
+const inspectTool = baseline.state.tools.find((candidate) => candidate.name === 'github_skill_inspect');
+const installTool = baseline.state.tools.find((candidate) => candidate.name === 'github_skill_install');
+check('注册了 github_skill_inspect', inspectTool !== undefined);
+check('注册了 github_skill_install', installTool !== undefined);
+if (inspectTool !== undefined && installTool !== undefined) {
+  const ghProblems = [];
+  checkSchemaSubset(inspectTool.parameters, 'inspect.parameters', ghProblems);
+  checkSchemaSubset(inspectTool.output.schema, 'inspect.output.schema', ghProblems);
+  checkSchemaSubset(installTool.parameters, 'install.parameters', ghProblems);
+  checkSchemaSubset(installTool.output.schema, 'install.output.schema', ghProblems);
+  check('GitHub 工具 schema 落在 dsh-tools 子集内', ghProblems.length === 0, ghProblems.join('; '));
+  check('inspect 描述明确声明只返回结构摘要、不含正文', inspectTool.description.includes('STRUCTURAL SUMMARY') && inspectTool.description.includes('never returns skill bodies'));
+  check('install 描述明确模型只选 key、不读内容', installTool.description.includes('only chooses which candidate keys') && installTool.description.includes('Never asks the model to read'));
+  check('inspect 摘要 schema 不含 content/body/text 字段', !/\bcontent\b|\bbody\b|\btext\b/u.test(JSON.stringify(inspectTool.output.schema.properties.candidates.items.properties)));
+  check('install 参数只需 url', JSON.stringify(installTool.parameters.required) === '["url"]');
+  const ghRender = inspectTool.output.render({}, { owner: 'o', repo: 'r', ref: 'main', layout: 'collection', candidates: [{ key: 'a', name: 'a', description: '', skillPath: 'a/SKILL.md', resourceCount: 2, flat: false }] });
+  check('inspect render() 返回文本块', Array.isArray(ghRender) && ghRender[0]?.type === 'text' && ghRender[0].text.includes('collection'));
+}
+check('路由表含 githubInspect/githubInstall', baseline.state.routes.length === 1);
 
 // ---------------------------------------------------------------------------
 // 3. 真跑一遍写入(全部在临时目录)

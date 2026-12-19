@@ -42,12 +42,14 @@ Sidebar                                   Main area
 | Invocation switches | Flips `disable-model-invocation` / `user-invocable` locally — the switch moves at once, with no round trip — and writes them into the frontmatter when you press **Save** beside *Back to session* (the button reads 未修改 → 保存 → 已保存); the host pushes the refreshed catalog to the model immediately |
 | Create | Creates `<name>/SKILL.md` under the user Agents or user DSH skills root; the form pairs **Create** with **Cancel**, and a hint under **Write to** explains what the choice means |
 | Export / import | **Export** downloads the selected bundle as a `.zip` — `SKILL.md` plus every resource file under it, flat skills become `<name>.md`. **Import skill** accepts that `.zip` (a single wrapping folder is stripped) or a bare `SKILL.md`; it refuses entries whose paths escape the bundle, names that already exist, and files without frontmatter `name` + `description` |
+| Install from GitHub | **Install from GitHub** takes a repo URL (`owner/repo`, tree/blob links, sub-directory links), reads the repo tree and recognises skill layouts — a single skill at the root, a `skills/<name>/` collection, nested bundles or a lone `.md`. It shows a structural summary and installs the chosen skills. The **host** fetches every byte; the model only ever sees paths, names, descriptions and resource counts — never a `SKILL.md` body. `$GITHUB_TOKEN` / `$GH_TOKEN` is honoured for private repos |
 | Delete | Moves the skill to `.trash/<timestamp>-<name>` in the same root — recoverable, never a hard delete; the confirmation puts **取消 / Cancel** to the left of **确认删除? / Confirm delete?** |
 | Trash | The **Trash** button in the toolbar lists every `.trash` entry across the managed roots, with its root and deletion time. **Restore** renames one back into its original root (refusing to overwrite a skill that already exists there); **Delete** in the detail pane removes the selected entry permanently (after **确认删除?**, Cancel on its left). **Empty trash** sits in the top toolbar and clears every entry, also behind a **确认清空?** step that pairs a **取消 / Cancel** on its left |
 | No success toasts | The panel shows no "saved / created / deleted / restored" notice: the state change itself is the feedback (the save button's three states, a row appearing in or leaving the list, a trash entry leaving the trash). Only failures render, as a red bar with a retry button |
 | Read-only guard | Skills embedded in plugins (e.g. `office-docx`) are labelled *embedded* and their switches/deletion are disabled |
 | Bundled skill | Ships an embedded **`skill-authoring`** skill (guidance + `references/` + a starter template) that teaches the agent which root a skill belongs in, what the frontmatter contract is, and where a skill's resource files go |
 | Model tool | Registers **`skill_create`**, which writes `<root>/<name>/SKILL.md` plus any resource files in one call — the path that works for skill roots outside the session workspace, where the file-write tools are sandboxed |
+| GitHub model tools | Registers **`github_skill_inspect`** (returns a structural summary of a repo's skills) and **`github_skill_install`** (host fetches bytes and writes them; the model only picks which discovered keys to install). Both keep skill contents away from the model |
 | Security | Every write is confined to managed skill roots that really exist on disk; requests from non-loopback origins get `403` |
 
 ### Write location: project roots vs the two user roots
@@ -120,6 +122,23 @@ loses the tool instead of failing to mount.
 > [!NOTE]
 > The tool is registered globally, so **every agent on the host sees `skill_create`** (one extra
 > tool schema in the prompt). Removing the plugin removes it; there is no switch.
+
+### `github_skill_inspect` / `github_skill_install` (model tools)
+
+```
+github_skill_inspect({ url })            → { owner, repo, ref, sha, layout, candidates:[{ key, name, description, skillPath, resourceCount, flat }] }
+github_skill_install({ url, keys?, root? }) → { owner, repo, sha, results:[{ key, ok, name, path?, error? }] }
+```
+
+These two tools let an agent discover and install skills from a GitHub repo. `inspect` returns a
+**structural summary only** — candidate paths, frontmatter names/descriptions and resource counts.
+It deliberately carries no `SKILL.md` body or resource contents, so the model can decide *which*
+skills to install without ever reading what they say. The model passes the chosen candidate `keys`
+to `install`; the host then fetches the bytes through GitHub's API and writes them into a managed
+root via the same import path the panel uses. `url` accepts `https://github.com/owner/repo`,
+`owner/repo`, and tree/blob/sub-directory links; `root` defaults to `user-agents`. Layout detection
+is rule-based (repo root, `skills/<name>/` collections, nested bundles, single `.md`) and does not
+call a model to read content.
 
 ## Requirements
 
@@ -240,6 +259,8 @@ The host half mounts a **loopback-only** route at `/dsh-skill-center/api`:
 | POST | `emptyTrash` | `sessionId?` `cwd?` `rootId?` | permanently delete trash entries (all managed roots unless `rootId` is given) |
 | POST | `export` | `name` | bundle the skill as a `.zip` and return it as base64 (`filename`, `bytes`) |
 | POST | `importSkill` | `base64` `filename?` `rootId?` | import a `.zip` bundle or a bare `.md`; writes into `rootId` (default `user-agents`) and rejects traversal paths and existing names |
+| POST | `githubInspect` | `url` | parse a GitHub URL, detect skill layout, return candidate summaries (**no file contents**) |
+| POST | `githubInstall` | `url` `keys?` `rootId?` | host fetches selected candidates and installs them into `rootId` (default `user-agents`); returns per-candidate results |
 
 Requests from anything other than `127.0.0.1` / `::1` are rejected with `403`.
 
@@ -468,12 +489,14 @@ version fails with `E409 Cannot publish over previously staged version <version>
 | 调用开关 | 开关先改本地状态（**点了立刻切换**，不发请求），再按「返回会话」左边的 **保存** 按钮写回 frontmatter（按钮三态：未修改 → 保存 → 已保存，多个技能待保存时显示「保存 (n)」）；写盘后监听器立刻把新目录推给模型 |
 | 新建 | 在「用户 Agents 技能」或「用户 DSH 技能」根下创建 `<name>/SKILL.md`；表单里「创建」旁边有「取消」，写入位置下方有选择说明 |
 | 导出 / 导入 | **导出**把选中的技能下载成 `.zip`（`SKILL.md` + 全部资源文件；平坦技能导出为 `<name>.md`）；**导入技能**接受该 `.zip`（自动剥掉外面那层目录）或单个 `SKILL.md`，会拒绝越出技能目录的路径、已存在的名字，以及缺 frontmatter `name` + `description` 的文件 |
+| 从 GitHub 安装 | **从 GitHub 安装**接受仓库链接（`owner/repo`、tree/blob 链接、子目录链接），读取仓库树并识别技能布局 —— 仓库根单技能、`skills/<name>/` 集合、嵌套技能包、单个 `.md`。展示结构摘要后选择安装。**宿主抓取全部字节**；模型只看到路径、名称、描述与资源数 —— 永远看不到 `SKILL.md` 正文。私有仓库认 `$GITHUB_TOKEN` / `$GH_TOKEN` |
 | 删除 | 移动到同根目录的 `.trash/<时间戳>-<名字>`（不硬删）；确认时「取消」排在「确认删除?」**左边** |
 | 回收站 | 工具栏「回收站」列出所有受管根下的 `.trash` 条目（带原技能根与删除时间）；**恢复**把条目移回原技能根（目标已存在时拒绝覆盖），详情区 **删除** 在「取消」+「确认删除?」后永久删除这一条，顶部工具栏 **清空回收站** 在「取消」+「确认清空?」后永久删除全部条目 |
 | 无成功提示 | 面板不再弹「已保存 / 已创建 / 已移动到 .trash / 已恢复」这类提示：状态变化本身就是反馈（保存按钮三态、列表增删一行、回收站条目消失）。只有失败才渲染成红色条 + 重试按钮 |
 | 只读保护 | 插件内嵌技能（如 `office-docx`、`diagnose-windows-sandbox-acl`）标注「内嵌」，开关与删除按钮禁用，但正文可读（经注册表 `get()`） |
 | 随包技能 | 附带一个内嵌的 **`skill-authoring`** 指导技能（正文 + `references/` + 起步模板）：技能该放哪个根、frontmatter 契约是什么、资源文件放哪、怎么把技能打进插件包 |
 | 模型工具 | 注册 **`skill_create`**：一次调用写出 `<root>/<name>/SKILL.md` 与全部资源文件 —— 技能根在工作区之外时（文件写入工具被沙箱挡住）这是唯一走得通的路径 |
+| GitHub 模型工具 | 注册 **`github_skill_inspect`**（返回仓库技能的结构摘要）与 **`github_skill_install`**（宿主抓字节并写盘，模型只挑要装哪些 key）。两者都不让模型接触技能正文 |
 | 安全 | 写操作只落在**真实存在于磁盘**的受管技能根内；非回环来源一律 `403` |
 
 ### 写入位置：项目根与两个用户根
@@ -682,6 +705,13 @@ Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:19387/dsh-skill-center/api
 导入导出：`POST {"op":"export","name":"<技能名>"}` 回 `filename` / `bytes` / `base64`（ZIP）；
 `POST {"op":"importSkill","base64":"<ZIP 或单个 .md 的 base64>","filename":"x.zip","rootId":"user-agents"}`
 写进指定根（默认 `user-agents`），越界路径与重名都会被拒绝。
+
+从 GitHub 安装：`POST {"op":"githubInspect","url":"https://github.com/owner/repo"}` 识别结构，回
+`layout` 与 `candidates`（只有路径、名称、描述、资源数，**不含正文**）；
+`POST {"op":"githubInstall","url":"...","keys":["skills/xxx"],"rootId":"user-agents"}` 由宿主抓字节写入，
+回每个候选的 `ok` / `name` / `path` / `error`。`keys` 省略则安装全部候选。
+模型侧对应 `github_skill_inspect` / `github_skill_install` 两个工具：模型只看结构摘要、只选 key，
+技能正文全程由宿主处理，不会交给模型读。
 
 ### 开发
 

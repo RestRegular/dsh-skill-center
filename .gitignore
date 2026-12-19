@@ -33,3 +33,6 @@ publish.local.ps1
 # local diagnostics / release scratch produced by this machine
 .dsh-probe/
 .acl-recovery/
+
+# harness runtime state (canon / memory / notepad / powerup caches)
+.dsh/

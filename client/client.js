@@ -65,6 +65,22 @@ window.__ModuleLoader__.load({
         formRootHint: '写入位置决定技能文件落在哪个根:项目根只对当前仓库生效且优先级最高;用户 Agents 技能(~/.agents/skills)对所有项目生效、按 .agents 约定扫描的其它工具也能复用;用户 DSH 技能(~/.dsh/skills)只在 DSH 里生效,同名时优先于 Agents 技能。',
         importSkill: '导入技能',
         importHint: '选择一个 .zip 技能包或单个 .md 技能文件',
+        githubImport: '从 GitHub 安装',
+        githubHint: '粘贴 GitHub 仓库链接，智能识别其中的技能后选择安装',
+        ghFormTitle: '从 GitHub 安装技能',
+        ghUrl: 'GitHub 链接（支持 owner/repo、tree/blob 链接）',
+        ghInspect: '识别结构',
+        ghInspecting: '正在识别…',
+        ghInstalling: '正在安装…',
+        ghInstall: '安装选中',
+        ghInstallAll: '全部安装',
+        ghLayout: '识别到的结构',
+        ghCandidates: '发现的技能',
+        ghNoCandidates: '没有识别到可安装的技能。可在链接里用 /tree/<分支>/<技能目录> 指向具体技能。',
+        ghPickHint: '勾选要安装的技能，默认全部安装。宿主负责抓取文件，不会让模型读取技能正文。',
+        ghResources: '{n} 个资源文件',
+        ghResultOk: '已安装 {n} 个技能',
+        ghResultFail: '有 {n} 个安装失败',
         export: '导出',
         exportHint: '把技能包导出为 .zip(SKILL.md + 资源文件)',
         delete: '删除',
@@ -140,6 +156,22 @@ window.__ModuleLoader__.load({
         formRootHint: 'Write-to picks the root: a project root only applies to this repository and outranks the rest; user Agents (~/.agents/skills) applies to every project and is reusable by other tools that scan it; user DSH (~/.dsh/skills) belongs to DeepSeek Harness alone and outranks a same-named Agents skill.',
         importSkill: 'Import skill',
         importHint: 'Pick a .zip skill bundle or a single .md skill file',
+        githubImport: 'Install from GitHub',
+        githubHint: 'Paste a GitHub repo URL, detect its skills and choose what to install',
+        ghFormTitle: 'Install skills from GitHub',
+        ghUrl: 'GitHub URL (owner/repo, tree/blob links supported)',
+        ghInspect: 'Detect structure',
+        ghInspecting: 'Detecting…',
+        ghInstalling: 'Installing…',
+        ghInstall: 'Install selected',
+        ghInstallAll: 'Install all',
+        ghLayout: 'Detected layout',
+        ghCandidates: 'Skills found',
+        ghNoCandidates: 'No installable skill found. Try a /tree/<branch>/<skill-dir> link pointing at a single skill.',
+        ghPickHint: 'Pick the skills to install; all are selected by default. The host fetches the files — the model never reads the skill contents.',
+        ghResources: '{n} resource files',
+        ghResultOk: 'Installed {n} skill(s)',
+        ghResultFail: '{n} install(s) failed',
         export: 'Export',
         exportHint: 'Export the bundle as a .zip (SKILL.md plus its resource files)',
         delete: 'Delete',
@@ -302,6 +334,14 @@ window.__ModuleLoader__.load({
 .dsh-sc-note-err{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-error-primary)}
 .dsh-sc-form{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg,12px);background:var(--dsw-alias-bg-layer-2)}
 .dsh-sc-area{min-height:96px;resize:vertical;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:12px}
+.dsh-sc-ghlist{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto}
+.dsh-sc-ghitem{display:flex;gap:9px;align-items:flex-start;box-sizing:border-box;padding:9px 10px;border-radius:var(--dsw-radius-md,8px);border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-1);cursor:pointer}
+.dsh-sc-ghitem:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-sc-ghitem input{flex:none;margin-top:3px;accent-color:var(--dsw-alias-state-business-primary)}
+.dsh-sc-ghmeta{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dsh-sc-ghname{font-weight:600;word-break:break-all}
+.dsh-sc-ghpath{color:var(--dsw-alias-label-caption);font-size:11px;word-break:break-all}
+.dsh-sc-ghdesc{color:var(--dsw-alias-label-tertiary);font-size:12px}
 .dsh-sc-foot{flex:none;display:flex;gap:10px;align-items:center;padding:7px 20px;border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-caption);font-size:11px}
 .dsh-sc-foot-cwd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .dsh-sc-center{display:flex;align-items:center;justify-content:center;flex:1;color:var(--dsw-alias-label-tertiary)}
@@ -811,6 +851,8 @@ window.__ModuleLoader__.load({
         const [body, setBody] = React.useState(undefined);
         const [pendingDelete, setPendingDelete] = React.useState(false);
         const [creating, setCreating] = React.useState(false);
+        /** 是否打开"从 GitHub 安装"表单。 */
+        const [githubOpen, setGithubOpen] = React.useState(false);
         /** 已点开关、还没点"保存"的改动:技能名 → 部分调用策略。 */
         const [pendingEdits, setPendingEdits] = React.useState({});
         /**
@@ -1327,16 +1369,31 @@ window.__ModuleLoader__.load({
               onClick: () => {
                 setTrashOpen(false);
                 setCreating((value) => !value);
+                setGithubOpen(false);
                 setPendingDelete(false);
                 setPendingEmpty(false);
               },
             }, t('create')),
+            h('button', {
+              key: 'github',
+              type: 'button',
+              className: `dsh-sc-btn${githubOpen ? ' dsh-sc-btn-primary' : ''}`,
+              title: t('githubHint'),
+              onClick: () => {
+                setTrashOpen(false);
+                setCreating(false);
+                setPendingDelete(false);
+                setPendingEmpty(false);
+                setGithubOpen((value) => !value);
+              },
+            }, t('githubImport')),
             // 用 <label> 包住隐藏的 file input:点标签就打开文件选择器,不需要 ref。
             h('label', {
               key: 'import',
               className: 'dsh-sc-btn',
               title: t('importHint'),
               style: { cursor: 'pointer' },
+              onClick: () => { setGithubOpen(false); setCreating(false); },
             }, [
               t('importSkill'),
               h('input', {
@@ -1461,6 +1518,18 @@ window.__ModuleLoader__.load({
             pinnedScope: scopeValue,
             onDone: () => { setCreating(false); load(); },
             onCancel: () => setCreating(false),
+            onError: setError,
+          });
+        } else if (githubOpen) {
+          detail = h(GithubForm, {
+            key: 'github',
+            t,
+            catalog,
+            scopeCache,
+            sessions,
+            pinnedScope: scopeValue,
+            onDone: () => { setGithubOpen(false); load(); if (trashOpen) loadTrash(); },
+            onCancel: () => setGithubOpen(false),
             onError: setError,
           });
         } else if (current === undefined) {
@@ -1659,6 +1728,127 @@ window.__ModuleLoader__.load({
       ]);
     }
 
+    /**
+     * 从 GitHub 安装技能表单。
+     * 两步:先 inspect 拿结构摘要(只有路径/名称/description/资源数,没有正文),
+     * 用户/模型勾选后 install —— 抓字节与写盘全在宿主完成。
+     * @param props - `{ t, catalog, scopeCache, sessions, pinnedScope, onDone, onCancel, onError }`。
+     * @returns 表单元素。
+     */
+    function GithubForm({ t, catalog, scopeCache, sessions, pinnedScope, onDone, onCancel, onError }) {
+      const [url, setUrl] = React.useState('');
+      const [inspect, setInspect] = React.useState(undefined);
+      const [selectedKeys, setSelectedKeys] = React.useState([]);
+      const [rootId, setRootId] = React.useState('user-agents');
+      const [busy, setBusy] = React.useState(false);
+      const roots = (catalog?.roots ?? []).filter((root) => root.id === 'user-agents' || root.id === 'user-dsh');
+
+      const runInspect = async () => {
+        setBusy(true);
+        setInspect(undefined);
+        setSelectedKeys([]);
+        onError(undefined);
+        try {
+          const payload = await apiPost({ op: 'githubInspect', ...pickScope(sessions, scopeCache, pinnedScope), url });
+          setInspect(payload);
+          setSelectedKeys((payload.candidates ?? []).map((candidate) => candidate.key));
+        } catch (cause) {
+          onError(String(cause?.message ?? cause));
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const runInstall = async (all) => {
+        setBusy(true);
+        onError(undefined);
+        try {
+          const keys = all ? undefined : selectedKeys;
+          const payload = await apiPost({
+            op: 'githubInstall',
+            ...pickScope(sessions, scopeCache, pinnedScope),
+            url,
+            keys,
+            rootId,
+          });
+          const okCount = (payload.results ?? []).filter((result) => result.ok === true).length;
+          const failCount = (payload.results ?? []).filter((result) => result.ok !== true).length;
+          if (failCount > 0) onError(`${t('ghResultFail', { n: failCount })}: ${(payload.results ?? []).filter((result) => result.ok !== true).map((result) => `${result.key} ${result.error ?? ''}`).join('; ')}`);
+          if (okCount > 0) onDone();
+        } catch (cause) {
+          onError(String(cause?.message ?? cause));
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const toggleKey = (key) => {
+        setSelectedKeys((previous) => previous.includes(key)
+          ? previous.filter((item) => item !== key)
+          : [...previous, key]);
+      };
+
+      const candidates = inspect?.candidates ?? [];
+      return h('div', { className: 'dsh-sc-detail' }, [
+        h('h2', { key: 'h', className: 'dsh-sc-h2' }, t('ghFormTitle')),
+        h('div', { key: 'f', className: 'dsh-sc-form' }, [
+          h('input', {
+            key: 'u', className: 'dsh-sc-input', placeholder: t('ghUrl'),
+            value: url, onChange: (event) => setUrl(event.target.value),
+          }),
+          h('div', { key: 'a1', className: 'dsh-sc-actions' }, [
+            h('button', {
+              key: 'inspect', type: 'button', className: 'dsh-sc-btn',
+              disabled: busy || url.trim() === '', onClick: runInspect,
+            }, busy ? t('ghInspecting') : t('ghInspect')),
+            h('span', { key: 'hint', className: 'dsh-sc-hint' }, t('githubHint')),
+          ]),
+          inspect === undefined ? null : h('div', { key: 'res' }, [
+            h('p', { key: 'layout', className: 'dsh-sc-hint', style: { margin: '10px 0 4px' } }, `${t('ghLayout')}: ${inspect.layout ?? '?'} · ${inspect.owner ?? ''}/${inspect.repo ?? ''}`),
+            h('p', { key: 'pick', className: 'dsh-sc-hint', style: { margin: '0 0 6px' } }, t('ghPickHint')),
+            candidates.length === 0
+              ? h('p', { key: 'none', className: 'dsh-sc-hint' }, t('ghNoCandidates'))
+              : h('div', { key: 'list', className: 'dsh-sc-ghlist' }, candidates.map((candidate) => h('label', {
+                key: candidate.key, className: 'dsh-sc-ghitem',
+              }, [
+                h('input', {
+                  key: 'c', type: 'checkbox', checked: selectedKeys.includes(candidate.key),
+                  onChange: () => toggleKey(candidate.key),
+                }),
+                h('span', { key: 'm', className: 'dsh-sc-ghmeta' }, [
+                  h('span', { key: 'n', className: 'dsh-sc-ghname' }, candidate.name || candidate.key),
+                  h('span', { key: 'p', className: 'dsh-sc-ghpath' }, candidate.skillPath),
+                  candidate.description ? h('span', { key: 'd', className: 'dsh-sc-ghdesc' }, candidate.description) : null,
+                  h('span', { key: 'r', className: 'dsh-sc-ghpath' }, t('ghResources', { n: candidate.resourceCount })),
+                ]),
+              ]))),
+          ]),
+          h('div', { key: 'r', className: 'dsh-sc-tools' }, [
+            h('span', { key: 'l', className: 'dsh-sc-hint' }, t('formRoot')),
+            h(Dropdown, {
+              key: 's', value: rootId,
+              options: roots.map((root) => ({ value: root.id, label: root.label, hint: root.path, title: root.path })),
+              onChange: (next) => setRootId(String(next ?? '')),
+              ariaLabel: t('formRoot'), menuWidth: 300,
+            }),
+          ]),
+          h('div', { key: 'a2', className: 'dsh-sc-actions' }, [
+            h('button', {
+              key: 'cancel', type: 'button', className: 'dsh-sc-btn', disabled: busy, onClick: onCancel,
+            }, t('cancel')),
+            inspect !== undefined && candidates.length > 0 ? h('button', {
+              key: 'sel', type: 'button', className: 'dsh-sc-btn', disabled: busy || selectedKeys.length === 0,
+              onClick: () => runInstall(false),
+            }, busy ? t('ghInstalling') : `${t('ghInstall')} (${selectedKeys.length})`) : null,
+            inspect !== undefined && candidates.length > 0 ? h('button', {
+              key: 'all', type: 'button', className: 'dsh-sc-btn dsh-sc-btn-primary', disabled: busy,
+              onClick: () => runInstall(true),
+            }, busy ? t('ghInstalling') : t('ghInstallAll')) : null,
+          ]),
+        ]),
+      ]);
+    }
+
     // ------------------------------------------------------------------
     // 插件体
     // ------------------------------------------------------------------
@@ -1720,4 +1910,3 @@ window.__ModuleLoader__.load({
 });
 }
 })();
-
