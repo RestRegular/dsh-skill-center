@@ -1,6 +1,6 @@
 {
   "name": "@restregular/dsh-skill-center",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "技能中心 — DeepSeek Harness 技能管理面板：浏览当前会话可见的所有技能、切换查看的会话作用域、查看正文、开关模型/用户调用、新建/删除（回收站）、导入导出技能包、从 GitHub 链接智能识别并安装技能（宿主抓字节，模型只看结构摘要）；随包附带 skill-authoring 指导技能与 skill_create / github_skill_inspect / github_skill_install 模型工具。 · Skill Center for DeepSeek Harness: browse and manage the skills visible to a session (switch the session scope being viewed), including a trash, skill import/export, install skills from GitHub links with smart layout detection (host fetches bytes, model only sees structural summaries), a bundled skill-authoring skill and skill_create / github_skill_inspect / github_skill_install model tools.",
   "type": "module",
   "main": "lib/index.js",
